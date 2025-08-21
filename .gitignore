@@ -1,0 +1,4 @@
+# ignore binary
+mcp-proxy
+# ignore the vendored stuff
+vendor/*
