@@ -1,11 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"os"
+	"os/exec"
+	"strings"
 
-	"github.com/spf13/cobra"
 	"mcp-proxy/internal/pkg/cmdline"
+	"mcp-proxy/internal/pkg/proxy"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spf13/cobra"
 )
 
 const defaultPort = 8666
@@ -48,8 +55,35 @@ func mainLoop(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	fmt.Printf("stdioserver: %v\n", stdioserver)
-	fmt.Printf("server: %s\n", server)
-	fmt.Printf("port: %d\n", port)
+	stdioServers := [][]string{}
+	for _, s := range stdioserver {
+		parsed, err := cmdline.ParseCmd(s)
+		if err != nil {
+			return err
+		}
+		stdioServers = append(stdioServers, parsed)
+	}
+
+	ctx := context.Background()
+	mcpProxy := proxy.NewProxy(ctx)
+
+	for _, serverCmd := range stdioServers {
+		log.Printf("Starting stdio server: %v", serverCmd)
+		client := mcp.NewClient(&mcp.Implementation{Name: "mcp-client", Version: "v0.0.1"}, nil)
+		transport := mcp.NewCommandTransport(exec.Command(serverCmd[0], serverCmd[1:]...))
+		session, err := client.Connect(ctx, transport)
+		if err != nil {
+			return fmt.Errorf("failed to create client for stdio server %v: %w", serverCmd, err)
+		}
+		// Use the command as the ID
+		id := strings.Join(serverCmd, " ")
+		if err := mcpProxy.AddRemote(id, client, session); err != nil {
+			return fmt.Errorf("failed to add remote for stdio server %v: %w", serverCmd, err)
+		}
+	}
+	/*
+	   addr := fmt.Sprintf("%s:%d", server, port)
+	   return mcpProxy.ListenAndServe(addr)
+	*/
 	return nil
 }
